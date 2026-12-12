@@ -15,10 +15,11 @@ const morning = require('./lib/morning');
 const app = express();
 app.disable('x-powered-by');
 // Basic security headers (mic and camera stay allowed: voice notes and calls use them).
+// Framing: only this site and Q OS may show it in a frame, so it opens inside Q.
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self' https://q-os-taupe.vercel.app https://q-os-git-feat-neon-accent-studio-nas393s-projects.vercel.app");
   next();
 });
 // Small JSON bodies everywhere, except voice notes (a few hundred KB of audio).
