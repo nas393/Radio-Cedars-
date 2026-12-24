@@ -5,7 +5,8 @@ The phone and car version of the Sawt el Beit website: radio, news, TV and weath
 ## What it does
 - **Phone:** family profiles (kids mode for children), Lebanese and world radio, the site's news, Lebanese TV (the channels' official YouTube playlists, paused while the car is moving), live wallpaper from your photos or real photos of the station's region matching its weather, weather and Lebanon time, sleep timer, share to WhatsApp, home-screen widget. English, Arabic, French, Portuguese.
 - **Drive mode (car icon):** the car theme with a big speedometer, the station and big buttons.
-- **Android Auto:** favorites, recent, featured, Lebanon, world, profiles, station of the day, night ride, news flash; morning brief before 10am; car speed in the now-playing line (switch in Settings); steering-wheel next/previous; "Hey Google, play … on Sawt el Beit".
+- **Android Auto, full screen:** open **Sawt el Beit · Salon** in the car (not the plain *Sawt el Beit* music icon, whose look Android Auto controls). The room fills any screen shape, and buttons and text adapt to wide, small and split screens. Drag to look around.
+- **Android Auto, music app:** favorites, recent, featured, Lebanon, world, profiles, station of the day, night ride, news flash; morning brief before 10am; car speed in the now-playing line (switch in Settings); steering-wheel next/previous; "Hey Google, play … on Sawt el Beit".
 
 ## Get the APK
 Push to any branch → GitHub **Actions** → *Build Sawt el Beit Android app* → download **sawt-el-beit-apk** → install on the phone.

@@ -187,14 +187,20 @@ class SalonRenderer(private val cc: CarContext, private val pc: PlayerConn) : Su
     private var room: Bitmap? = null
     private var roomKey = ""
     private val photos = HashMap<String, Bitmap?>()
-    @Volatile private var scrollX = -1f
+    // NaN = not moved yet, so the room opens centred on the radio
+    @Volatile private var scrollX = Float.NaN
+    @Volatile private var scrollY = Float.NaN
     private var offX = 0f
+    private var offY = 0f
     private var roomW = 0f
+    private var roomH = 0f
+    private var roomRetryAt = 0L
     private var tuner = RectF(); private var power = RectF()
     private var focus: String? = null
     private var focusAt = 0L
     private var wasPlaying = false
     private var dp = 2f
+    @Volatile private var ui = 2f // dp, scaled to the free area of this car screen
 
     private val tick = object : Runnable {
         override fun run() { render(); h.postDelayed(this, 1000) }
@@ -204,23 +210,24 @@ class SalonRenderer(private val cc: CarContext, private val pc: PlayerConn) : Su
     fun stop() { h.removeCallbacksAndMessages(null); thread.quitSafely() }
 
     override fun onSurfaceAvailable(c: SurfaceContainer) {
-        surface = c; dp = c.dpi / 160f; visible = Rect(0, 0, c.width, c.height)
+        surface = c; dp = c.dpi.coerceAtLeast(80) / 160f; ui = dp; visible = Rect(0, 0, c.width, c.height)
+        h.post { scrollX = Float.NaN; scrollY = Float.NaN } // new size (split screen, full screen): centre again
         h.removeCallbacks(tick); h.post(tick)
     }
     override fun onVisibleAreaChanged(r: Rect) { visible = Rect(r); kick() }
     override fun onStableAreaChanged(r: Rect) {}
     override fun onSurfaceDestroyed(c: SurfaceContainer) { surface = null; h.removeCallbacks(tick) }
-    override fun onScroll(dx: Float, dy: Float) { scrollX += dx; kick() }
-    override fun onFling(vx: Float, vy: Float) { scrollX -= vx / 6; kick() }
+    override fun onScroll(dx: Float, dy: Float) { scrollX += dx; scrollY += dy; kick() }
+    override fun onFling(vx: Float, vy: Float) { scrollX -= vx / 6; scrollY -= vy / 6; kick() }
 
     override fun onClick(x: Float, y: Float) {
         h.post {
             if (power.contains(x, y)) { main.post { pc.toggle() }; return@post }
             if (tuner.contains(x, y)) { main.post { open("tuner") }; return@post }
-            val era = Salon.era(); val sc = Sky.scene(); val H = (surface?.height ?: return@post).toFloat()
+            val era = Salon.era(); val sc = Sky.scene()
             val hit = HOTSPOTS.map { it.first }.filter { !(Store.b("visitor") && it == "photos") }.mapNotNull { k ->
-                (Store.pos(era.id, k) ?: era.spot(k, sc))?.let { (px, py) -> k to hypot(offX + px / 100 * roomW - x, py / 100 * H - y) }
-            }.minByOrNull { it.second }?.takeIf { it.second < 48 * dp }?.first
+                (Store.pos(era.id, k) ?: era.spot(k, sc))?.let { (px, py) -> k to hypot(offX + px / 100 * roomW - x, offY + py / 100 * roomH - y) }
+            }.minByOrNull { it.second }?.takeIf { it.second < 48 * ui }?.first
             if (hit == null) focus = null
             else if (focus == hit) { focus = null; main.post { open(hit) } }
             else { focus = hit; focusAt = System.currentTimeMillis() }
@@ -240,14 +247,15 @@ class SalonRenderer(private val cc: CarContext, private val pc: PlayerConn) : Su
     private val fill = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val txt = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
-    private fun pill(c: Canvas, x: Float, y: Float, text: String, size: Float = 18f): Float {
-        txt.textSize = size * dp; txt.typeface = Wall.body; txt.color = 0xFFEADFCB.toInt()
-        val w = txt.measureText(text) + 28 * dp; val hh = 40 * dp
+    private fun pillWidth(text: String): Float { txt.textSize = 18 * ui; txt.typeface = Wall.body; return txt.measureText(text) + 28 * ui }
+
+    private fun pill(c: Canvas, x: Float, y: Float, text: String, maxW: Float) {
+        val w = pillWidth(text).coerceAtMost(maxW); val hh = 40 * ui
+        txt.color = 0xFFEADFCB.toInt()
         val r = RectF(x, y, x + w, y + hh)
         c.drawRoundRect(r, hh / 2, hh / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD917120E.toInt() })
-        c.drawRoundRect(r, hh / 2, hh / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp; color = 0x80C9A45C.toInt() })
-        c.drawText(text, x + 14 * dp, y + hh / 2 - (txt.ascent() + txt.descent()) / 2, txt)
-        return w
+        c.drawRoundRect(r, hh / 2, hh / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ui; color = 0x80C9A45C.toInt() })
+        c.drawText(TextUtils.ellipsize(text, txt, w - 27 * ui, TextUtils.TruncateAt.END).toString(), x + 14 * ui, y + hh / 2 - (txt.ascent() + txt.descent()) / 2, txt)
     }
 
     private fun render() {
@@ -258,7 +266,12 @@ class SalonRenderer(private val cc: CarContext, private val pc: PlayerConn) : Su
         if (focus != null && System.currentTimeMillis() - focusAt > 5000) focus = null
         val era = Salon.era(); val sc = Sky.scene()
         val key = era.id + sc + Store.s("myroom")
-        if (key != roomKey) { room = runCatching { decode(Salon.bytes(era, sc), sc0.height) }.getOrNull(); roomKey = key; scrollX = -1f }
+        val t = System.currentTimeMillis()
+        // no internet yet when the car starts? try the picture again instead of staying dark
+        if (key != roomKey || (room == null && t > roomRetryAt)) {
+            if (key != roomKey) { scrollX = Float.NaN; scrollY = Float.NaN }
+            room = runCatching { decode(Salon.bytes(era, sc), 1080) }.getOrNull(); roomKey = key; roomRetryAt = System.currentTimeMillis() + 8000
+        }
         val c = runCatching { s.lockCanvas(null) }.getOrNull() ?: return
         try { draw(c, era, sc) } finally { runCatching { s.unlockCanvasAndPost(c) } }
     }
@@ -266,16 +279,19 @@ class SalonRenderer(private val cc: CarContext, private val pc: PlayerConn) : Su
     private fun draw(c: Canvas, era: Era, sc: String) {
         val W = c.width.toFloat(); val H = c.height.toFloat()
         c.drawColor(0xFF17120E.toInt())
+        // the part of the screen Android Auto leaves free of its own buttons
+        val v = Rect(visible).takeIf { !it.isEmpty && it.intersect(0, 0, W.toInt(), H.toInt()) } ?: Rect(0, 0, W.toInt(), H.toInt())
+        ui = dp * CarLayout.scale(v.width() / dp, v.height() / dp)
+        val gap = 16 * ui; val bh = 76 * ui
+        tuner = RectF(v.left + gap, v.bottom - gap - bh, v.right - gap, v.bottom - gap)
         room?.let { r ->
-            roomW = r.width * (H / r.height)
-            val maxS = max(0f, roomW - W)
-            if (scrollX < 0) scrollX = ((era.spot("radio", sc)?.first ?: 50f) / 100 * roomW - W / 2).coerceIn(0f, maxS)
-            scrollX = scrollX.coerceIn(0f, maxS)
-            offX = if (roomW < W) (W - roomW) / 2 else -scrollX
-            c.drawBitmap(r, null, RectF(offX, 0f, offX + roomW, H), fill)
+            val f = Store.pos(era.id, "radio") ?: era.spot("radio", sc) ?: (50f to 50f)
+            val q = CarLayout.room(r.width.toFloat(), r.height.toFloat(), W, H, scrollX, scrollY, f.first, f.second, v.exactCenterX(), (v.top + tuner.top) / 2)
+            scrollX = q.scrollX; scrollY = q.scrollY; offX = q.x; offY = q.y; roomW = q.w; roomH = q.h
+            c.drawBitmap(r, null, RectF(offX, offY, offX + roomW, offY + roomH), fill)
             val px = era.px[sc] ?: era.px.values.firstOrNull() ?: (1f to 1f)
             fun sx(p: Float) = offX + p / px.first * roomW
-            fun sy(p: Float) = p / px.second * H
+            fun sy(p: Float) = offY + p / px.second * roomH
             // your pictures in the frames
             if (!Store.b("visitor")) era.frames[sc].orEmpty().forEachIndexed { i, q ->
                 Store.framePhoto(era.id, i)?.let { photo(it) }?.let { b ->
@@ -288,65 +304,68 @@ class SalonRenderer(private val cc: CarContext, private val pc: PlayerConn) : Su
             }
             // the real weather through the window
             era.glass[sc]?.let { g ->
-                val rr = RectF(offX + g[0] / 100 * roomW, g[1] / 100 * H, offX + g[2] / 100 * roomW, g[3] / 100 * H)
+                val rr = RectF(offX + g[0] / 100 * roomW, offY + g[1] / 100 * roomH, offX + g[2] / 100 * roomW, offY + g[3] / 100 * roomH)
                 c.save(); c.clipRect(rr); c.translate(rr.left, rr.top)
                 Wall.effects(c, rr.width().toInt().coerceAtLeast(1), rr.height().toInt().coerceAtLeast(1), Wall.scene(Sky.weather)); c.restore()
             }
             if (sc == "night" && !Store.b("lamp", true)) c.drawColor(Color.argb(115, 0, 0, 0))
             // the radio glows while it plays
             if (pc.playing) (Store.pos(era.id, "radio") ?: era.spot("radio", sc))?.let { (x, y) ->
-                val cx = offX + x / 100 * roomW; val cy = y / 100 * H
-                c.drawCircle(cx, cy, 110 * dp, Paint().apply { shader = RadialGradient(cx, cy, 110 * dp, Color.argb(140, 217, 164, 65), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
+                val cx = offX + x / 100 * roomW; val cy = offY + y / 100 * roomH
+                c.drawCircle(cx, cy, 110 * ui, Paint().apply { shader = RadialGradient(cx, cy, 110 * ui, Color.argb(140, 217, 164, 65), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
             }
             // the dots: tap once for the name, twice to open
             HOTSPOTS.filter { !(Store.b("visitor") && it.first == "photos") }.forEach { (k, label) ->
                 (Store.pos(era.id, k) ?: era.spot(k, sc))?.let { (x, y) ->
-                    val cx = offX + x / 100 * roomW; val cy = y / 100 * H
-                    if (cx < -20 || cx > W + 20) return@let
+                    val cx = offX + x / 100 * roomW; val cy = offY + y / 100 * roomH
+                    if (cx < -20 || cx > W + 20 || cy < -20 || cy > H + 20) return@let
                     val on = focus == k
-                    c.drawCircle(cx, cy, (if (on) 20 else 14) * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = RadialGradient(cx, cy, (if (on) 20 else 14) * dp, Color.argb(if (on) 170 else 110, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
-                    c.drawCircle(cx, cy, 6 * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 255, 255, 255) })
+                    c.drawCircle(cx, cy, (if (on) 20 else 14) * ui, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = RadialGradient(cx, cy, (if (on) 20 else 14) * ui, Color.argb(if (on) 170 else 110, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
+                    c.drawCircle(cx, cy, 6 * ui, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 255, 255, 255) })
                     if (on) {
                         val name = Store.s("lbl_$k")?.ifBlank { null } ?: cc.getString(label)
-                        txt.textSize = 16 * dp; txt.typeface = Wall.body
-                        val tw = txt.measureText(name) + 24 * dp; val r2 = RectF(cx - tw / 2, cy + 14 * dp, cx + tw / 2, cy + 44 * dp)
-                        c.drawRoundRect(r2, 15 * dp, 15 * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEBF2E8D5.toInt() })
-                        txt.color = 0xFF231A12.toInt(); c.drawText(name, r2.left + 12 * dp, r2.centerY() - (txt.ascent() + txt.descent()) / 2, txt)
+                        txt.textSize = 16 * ui; txt.typeface = Wall.body
+                        val tw = txt.measureText(name) + 24 * ui
+                        val lx = (cx - tw / 2).coerceIn(v.left.toFloat(), max(v.left.toFloat(), v.right - tw)) // the name stays on the screen
+                        val r2 = RectF(lx, cy + 14 * ui, lx + tw, cy + 44 * ui)
+                        c.drawRoundRect(r2, 15 * ui, 15 * ui, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEBF2E8D5.toInt() })
+                        txt.color = 0xFF231A12.toInt(); c.drawText(name, r2.left + 12 * ui, r2.centerY() - (txt.ascent() + txt.descent()) / 2, txt)
                     }
                 }
             }
         }
-        // widgets: clock & date, weather, speed
-        val v = if (visible.isEmpty) Rect(0, 0, W.toInt(), H.toInt()) else visible
+        // widgets: clock & date, speed, weather. They wrap in a narrow split screen; what doesn't fit is left out
         val loc = Locale(currentLang()); val now = Date()
-        var x = v.left + 16 * dp; val y = v.top + 16 * dp
-        x += pill(c, x, y, SimpleDateFormat("HH:mm", loc).format(now) + "  ·  " + SimpleDateFormat("EEE d MMM", loc).format(now)) + 8 * dp
-        Sky.weather?.let { w -> x += pill(c, x, y, "${w.icon} ${w.temp}° ${w.place}") + 8 * dp }
-        (carKmh ?: Speed.kmh)?.let { k -> pill(c, x, y, "$k km/h") }
+        val clock = SimpleDateFormat("HH:mm", loc).format(now)
+        val pills = listOfNotNull(
+            if (v.width() < 520 * dp) clock else clock + "  ·  " + SimpleDateFormat("EEE d MMM", loc).format(now),
+            (carKmh ?: Speed.kmh)?.let { "$it km/h" },
+            Sky.weather?.let { "${it.icon} ${it.temp}° ${it.place}" })
+        val room4 = v.width() - 2 * gap
+        CarLayout.flow(pills.map { pillWidth(it).coerceAtMost(room4) }, v.left + gap, v.top + gap, v.right - gap, tuner.top - 8 * ui, 40 * ui, 8 * ui)
+            .forEachIndexed { i, at -> at?.let { pill(c, it.first, it.second, pills[i], room4) } }
         // the wooden tuner
-        val bh = 76 * dp
-        tuner = RectF(v.left + 16 * dp, v.bottom - 16 * dp - bh, v.right - 16 * dp, v.bottom - 16 * dp)
-        c.drawRoundRect(tuner, 26 * dp, 26 * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        c.drawRoundRect(tuner, 26 * ui, 26 * ui, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(tuner.left, 0f, tuner.right, 0f, intArrayOf(0xFF3A2A1C.toInt(), 0xFF5A4028.toInt(), 0xFF3E2C1D.toInt(), 0xFF56402A.toInt()), null, Shader.TileMode.CLAMP) })
-        val pr = bh / 2 - 8 * dp
-        power = RectF(tuner.right - 10 * dp - 2 * pr, tuner.centerY() - pr, tuner.right - 10 * dp, tuner.centerY() + pr)
-        val pill = RectF(tuner.left + 10 * dp, tuner.top + 9 * dp, power.left - 12 * dp, tuner.bottom - 9 * dp)
-        c.drawRoundRect(pill, 14 * dp, 14 * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val pr = bh / 2 - 8 * ui
+        power = RectF(tuner.right - 10 * ui - 2 * pr, tuner.centerY() - pr, tuner.right - 10 * ui, tuner.centerY() + pr)
+        val pill = RectF(tuner.left + 10 * ui, tuner.top + 9 * ui, power.left - 12 * ui, tuner.bottom - 9 * ui)
+        c.drawRoundRect(pill, 14 * ui, 14 * ui, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(0f, pill.top, 0f, pill.bottom, 0xFFF6EBCF.toInt(), 0xFFE6CF93.toInt(), Shader.TileMode.CLAMP) })
-        c.drawCircle(pill.left + 18 * dp, pill.centerY(), 6 * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (pc.playing) 0xFFC2452F.toInt() else 0xFF8C7F6A.toInt() })
-        val tx = pill.left + 34 * dp; val avail = pill.right - tx - 12 * dp
-        txt.color = 0xFF231A12.toInt(); txt.typeface = Wall.display; txt.textSize = 24 * dp
+        c.drawCircle(pill.left + 18 * ui, pill.centerY(), 6 * ui, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (pc.playing) 0xFFC2452F.toInt() else 0xFF8C7F6A.toInt() })
+        val tx = pill.left + 34 * ui; val avail = pill.right - tx - 12 * ui
+        txt.color = 0xFF231A12.toInt(); txt.typeface = Wall.display; txt.textSize = 24 * ui
         val title = pc.name.ifBlank { cc.getString(R.string.app_name) }
         val sub = pc.sub
-        c.drawText(TextUtils.ellipsize(title, txt, avail, TextUtils.TruncateAt.END).toString(), tx, if (sub.isBlank()) pill.centerY() + 8 * dp else pill.centerY() - 2 * dp, txt)
+        c.drawText(TextUtils.ellipsize(title, txt, avail, TextUtils.TruncateAt.END).toString(), tx, if (sub.isBlank()) pill.centerY() + 8 * ui else pill.centerY() - 2 * ui, txt)
         if (sub.isNotBlank()) {
-            txt.typeface = Wall.body; txt.textSize = 14 * dp; txt.color = 0xA6231A12.toInt()
-            c.drawText(TextUtils.ellipsize(sub, txt, avail, TextUtils.TruncateAt.END).toString(), tx, pill.centerY() + 18 * dp, txt)
+            txt.typeface = Wall.body; txt.textSize = 14 * ui; txt.color = 0xA6231A12.toInt()
+            c.drawText(TextUtils.ellipsize(sub, txt, avail, TextUtils.TruncateAt.END).toString(), tx, pill.centerY() + 18 * ui, txt)
         }
         c.drawCircle(power.centerX(), power.centerY(), pr, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(power.centerX() - pr / 3, power.centerY() - pr / 3, pr * 1.4f, intArrayOf(0xFFF3DC9C.toInt(), 0xFFC9A45C.toInt(), 0xFF8C6A2E.toInt()), null, Shader.TileMode.CLAMP) })
-        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF231A12.toInt(); style = Paint.Style.STROKE; strokeWidth = 3 * dp; strokeCap = Paint.Cap.ROUND }
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF231A12.toInt(); style = Paint.Style.STROKE; strokeWidth = 3 * ui; strokeCap = Paint.Cap.ROUND }
         val ir = pr * .42f
         c.drawArc(RectF(power.centerX() - ir, power.centerY() - ir, power.centerX() + ir, power.centerY() + ir), -60f, 300f, false, ink)
         c.drawLine(power.centerX(), power.centerY() - ir * 1.25f, power.centerX(), power.centerY() - ir * .2f, ink)
