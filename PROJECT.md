@@ -7,7 +7,7 @@ The working memory for this project. Upload it as a file in the Claude Project. 
 **Sawt el Beit** ("the sound of home") is a web app for Lebanese families living abroad. It is shaped as a **1990s Lebanese living room**, built from the owner's own photos of the room by day, at sunset and at night. Every object in the room opens something.
 
 - **Live site:** https://radio-cedars.vercel.app. It can be installed on the home screen as an app.
-- **Locked for everyone:** `middleware.js` asks for one shared code before any page or API. The code is `SITE_CODE` in Vercel → Settings → Environment Variables (never in this public repo); change it, redeploy, and everyone must enter the new one. The Android app asks the same code once (`Lock.kt`). Not active when running `node server.js` locally.
+- **Lock (OFF since 25 Dec 2026):** switch it with `LOCKED` in `middleware.js` and `ON` in the app's `Lock.kt`. When on, `middleware.js` asks for one shared code before any page or API. The code is `SITE_CODE` in Vercel → Settings → Environment Variables (never in this public repo); change it, redeploy, and everyone must enter the new one. The Android app asks the same code once (`Lock.kt`). Not active when running `node server.js` locally.
 - **Owner:** Nassim, who is not a developer. He writes short requests in English, sometimes with typos, and wants finished, working changes.
 - **Languages:** Arabic (Lebanese dialect, right to left), English and French. All three are written by hand, never machine-literal.
 - **Rule from the owner:** "you are allowed to do anything to make it all work, **except payments**". Nothing paid, and no live TV streams.

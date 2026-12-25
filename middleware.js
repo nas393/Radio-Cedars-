@@ -5,6 +5,10 @@
 // Changing SITE_CODE and redeploying signs everybody out.
 export const config = { runtime: 'edge' };
 
+// The switch: true = everyone needs the code, false = open to everyone.
+// Android has the same switch in Lock.kt (ON).
+const LOCKED = false;
+
 const COOKIE = 'sawt_key';
 const YEAR = 60 * 60 * 24 * 365;
 const TRIES = 10, WINDOW = 15 * 60;   // wrong codes allowed per address, per 15 minutes
@@ -69,6 +73,10 @@ async function unlock(request, url, code, key) {
 export default async function middleware(request) {
   const url = new URL(request.url);
   const path = url.pathname;
+  if (!LOCKED) {
+    // app 7.4 still shows its code screen: let any code open it
+    return path === '/api/unlock' ? json(200, { ok: true, key: 'open' }) : go();
+  }
   if (OPEN.has(path) || ROOM.test(path)) return go();
 
   const code = (process.env.SITE_CODE || '').trim();

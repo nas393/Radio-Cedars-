@@ -26,8 +26,10 @@ import java.net.URL
 
 /** The same code as the website. The site checks it and hands back a key; the code itself is never in the app. */
 object Lock {
+    /** The switch, same as LOCKED in middleware.js. */
+    private const val ON = false
     val key: String get() = Store.s("lockKey").orEmpty()
-    val open: Boolean get() = key.isNotEmpty()
+    val open: Boolean get() = !ON || key.isNotEmpty()
 
     /** The site said the key is no longer good (the code was changed). */
     fun expired(used: String) { if (used.isNotEmpty() && used == key) Store.setS("lockKey", "") }
