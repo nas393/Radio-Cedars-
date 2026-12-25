@@ -137,6 +137,9 @@ class PlaybackService : MediaLibraryService() {
         refreshWall(false)
     }
 
+    /** After the code is typed on the phone, Android Auto must ask for the lists again. */
+    fun unlocked() { session.notifyChildrenChanged("root", 20, null) }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == AUTOPLAY) playLast()
         return super.onStartCommand(intent, flags, startId)
@@ -158,7 +161,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun start(items: List<MediaItem>) {
-        if (items.isEmpty()) return
+        if (items.isEmpty() || !Lock.open) return
         player.setMediaItems(items, 0, C.TIME_UNSET); player.prepare(); player.play()
     }
 
@@ -337,6 +340,7 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun ico(key: String, emoji: String) = runCatching { Wall.icon(this, key, emoji) }.getOrNull()
 
     private suspend fun kids(parent: String): List<MediaItem> = when {
+        !Lock.open -> if (parent == "root") listOf(folder("locked", t(R.string.lock_car))) else emptyList()
         parent == "root" -> buildList {
             val prof = Store.current()
             if (Store.b("night", true) && nightNow()) add(folder("night", t(R.string.night_ride), null, ico("night", "🌙")))
@@ -363,7 +367,7 @@ class PlaybackService : MediaLibraryService() {
     }.also { children[parent] = it }
 
     private fun resolve(item: MediaItem): MediaItem? =
-        if (item.localConfiguration != null) item else Repo.stations[stationId(item)]?.item()
+        if (!Lock.open) null else if (item.localConfiguration != null) item else Repo.stations[stationId(item)]?.item()
 
     private fun button(name: Int, icon: Int, cmd: SessionCommand) =
         CommandButton.Builder().setDisplayName(t(name)).setIconResId(icon).setSessionCommand(cmd).build()
@@ -430,7 +434,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onGetSearchResult(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
-            val r = results[query] ?: try { Repo.find(query) } catch (e: Exception) { emptyList() }
+            val r = if (!Lock.open) emptyList() else results[query] ?: try { Repo.find(query) } catch (e: Exception) { emptyList() }
             LibraryResult.ofItemList(r.map { it.item() }.also { children["search"] = it }, params)
         }
 
@@ -445,6 +449,7 @@ class PlaybackService : MediaLibraryService() {
             val first = mediaItems.firstOrNull()
             val q = first?.requestMetadata?.searchQuery
             when {
+                !Lock.open -> MediaItemsWithStartPosition(emptyList(), 0, C.TIME_UNSET)
                 // "Hey Google, play <station> on Sawt el Beit"
                 q != null -> {
                     val r = (if (q.isBlank()) emptyList() else try { Repo.find(q) } catch (e: Exception) { emptyList() })
@@ -467,7 +472,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlaybackResumption(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo
         ): ListenableFuture<MediaItemsWithStartPosition> = Futures.immediateFuture(
-            MediaItemsWithStartPosition(Store.recents().map { it.item() }, 0, C.TIME_UNSET)
+            MediaItemsWithStartPosition(if (Lock.open) Store.recents().map { it.item() } else emptyList(), 0, C.TIME_UNSET)
         )
     }
 }

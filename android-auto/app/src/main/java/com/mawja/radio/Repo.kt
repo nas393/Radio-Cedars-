@@ -76,7 +76,10 @@ object Repo {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 10000
         c.setRequestProperty("User-Agent", UA)
+        val key = if (url.startsWith("$SITE/")) Lock.key else ""
+        if (key.isNotEmpty()) c.setRequestProperty("X-Sawt-Key", key)
         try {
+            if (key.isNotEmpty() && c.responseCode == 401) Lock.expired(key)
             if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
             return c.inputStream.bufferedReader().readText()
         } finally { c.disconnect() }

@@ -40,4 +40,10 @@
     <string name="tarab">Tarab</string>
     <string name="save_song">Garder la chanson</string>
     <string name="saved_song">Chanson enregistrée</string>
+    <string name="lock_enter">Entrez le code pour ouvrir</string>
+    <string name="lock_open">Ouvrir</string>
+    <string name="lock_wrong">Code incorrect</string>
+    <string name="lock_wait">Trop d’essais. Attendez 15 minutes.</string>
+    <string name="lock_offline">Pas de connexion. Réessayez.</string>
+    <string name="lock_car">Verrouillé. Ouvrez l’application sur votre téléphone et entrez le code.</string>
 </resources>

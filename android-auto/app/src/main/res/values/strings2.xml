@@ -40,4 +40,10 @@
     <string name="tarab">Tarab</string>
     <string name="save_song">Save song</string>
     <string name="saved_song">Song saved</string>
+    <string name="lock_enter">Enter the code to open</string>
+    <string name="lock_open">Open</string>
+    <string name="lock_wrong">Wrong code</string>
+    <string name="lock_wait">Too many tries. Wait 15 minutes.</string>
+    <string name="lock_offline">No connection. Try again.</string>
+    <string name="lock_car">Locked. Open the app on your phone and enter the code.</string>
 </resources>

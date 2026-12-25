@@ -171,7 +171,7 @@ fun Root(pc: PlayerConn) {
     val scale = listOf(1f, 1.15f, 1.3f)[Store.i("aa").coerceIn(0, 2)]
     CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale)) {
         MaterialTheme(colorScheme = THEMES[0].dark, typography = HouseType) {
-            SalonScreen(pc)
+            if (Lock.open) SalonScreen(pc) else LockScreen()
         }
     }
 }

@@ -40,4 +40,10 @@
     <string name="tarab">طرب</string>
     <string name="save_song">حفظ الأغنية</string>
     <string name="saved_song">انحفظت الأغنية</string>
+    <string name="lock_enter">حط الرمز لتفوت</string>
+    <string name="lock_open">فوت</string>
+    <string name="lock_wrong">الرمز غلط</string>
+    <string name="lock_wait">جرّبت كتير. نطور ربع ساعة.</string>
+    <string name="lock_offline">ما في اتصال. جرّب مرة تانية.</string>
+    <string name="lock_car">مقفول. افتح التطبيق على تلفونك وحط الرمز.</string>
 </resources>

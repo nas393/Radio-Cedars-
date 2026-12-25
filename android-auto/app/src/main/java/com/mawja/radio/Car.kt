@@ -27,6 +27,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -96,7 +97,11 @@ class SalonCarScreen(cc: CarContext, private val pc: PlayerConn, private val r: 
         }
     }
 
+    init { lifecycleScope.launch { if (!Lock.open) { while (!Lock.open) delay(2000); invalidate() } } }
+
     override fun onGetTemplate(): Template {
+        if (!Lock.open) return MessageTemplate.Builder(carContext.getString(R.string.lock_car))
+            .setTitle(carContext.getString(R.string.app_name)).setHeaderAction(Action.APP_ICON).build()
         val strip = ActionStrip.Builder()
             .addAction(carContext.act(R.drawable.ic_list) { open("radio") })
             .addAction(carContext.act(R.drawable.ic_prev) { Crackle.play(); pc.prev() })
